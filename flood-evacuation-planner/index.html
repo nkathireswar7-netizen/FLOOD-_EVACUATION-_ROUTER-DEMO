@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Flood Evacuation Route Planner</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<link rel="stylesheet" href="css/leaflet-lite.css"/>
+<link rel="stylesheet" href="css/styles.css"/>
+</head>
+<body>
+
+<div class="loading-overlay" id="loadingOverlay">
+  <div class="spinner"></div>
+  <div class="loading-text" id="loadingText">Analyzing road conditions…</div>
+</div>
+
+<nav class="nav">
+  <div class="nav-inner">
+    <div class="nav-logo">
+      <span class="icon">🌊</span>
+      <span>Flood Evacuation Planner</span>
+    </div>
+    <div class="nav-tabs">
+      <button class="nav-tab active" onclick="showPage('dashboard')">Dashboard</button>
+      <button class="nav-tab" onclick="showPage('assessment')">Assessment</button>
+      <button class="nav-tab" onclick="showPage('results')">Route Results</button>
+      <button class="nav-tab" onclick="showPage('simulation')">Simulation</button>
+      <button class="nav-tab" onclick="showPage('about')">Methodology</button>
+    </div>
+  </div>
+</nav>
+
+<div class="disclaimer-bar">
+  ⚠️ Prototype decision-support system. Flood conditions are user-provided or simulated. Not a real-time flood prediction tool. Always follow official emergency authority guidance.
+</div>
+
+<!-- DASHBOARD -->
+<div class="page active" id="page-dashboard">
+  <div class="hero">
+    <div class="hero-tagline">FLOOD EVACUATION DECISION SUPPORT</div>
+    <h1>Flood Evacuation Route Planner</h1>
+    <p>"When roads become unsafe, find the safer way out." Enter your location and flood conditions to calculate the safest evacuation route.</p>
+    <div class="mini-flow">
+      <div class="mini-node accent">📍 Location</div>
+      <div class="mini-arrow">→</div>
+      <div class="mini-node accent">🌊 Conditions</div>
+      <div class="mini-arrow">→</div>
+      <div class="mini-node accent">📊 Assessment</div>
+      <div class="mini-arrow">→</div>
+      <div class="mini-node accent">🗺️ Route</div>
+      <div class="mini-arrow">→</div>
+      <div class="mini-node accent">🚗 Evacuate</div>
+    </div>
+  </div>
+
+  <div class="grid-4" style="margin-bottom:24px">
+    <div class="stat-card">
+      <div class="stat-val" style="color:var(--safe)" id="db-shelters">4</div>
+      <div class="stat-label">Emergency Shelters</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-val" style="color:var(--accent)" id="db-roads">18</div>
+      <div class="stat-label">Road Segments</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-val" style="color:var(--moderate)" id="db-nodes">12</div>
+      <div class="stat-label">Network Nodes</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-val" style="color:var(--high)" id="db-algo">A*</div>
+      <div class="stat-label">Routing Algorithm</div>
+    </div>
+  </div>
+
+  <div class="grid-2" style="margin-bottom:24px">
+    <div class="card">
+      <div class="card-title">Emergency Shelters</div>
+      <div id="shelter-quick-list"></div>
+    </div>
+    <div class="card">
+      <div class="card-title">Road Network Status</div>
+      <div id="road-status-summary"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">System Overview</div>
+    <p style="color:var(--text2);font-size:13px;margin-bottom:12px">This prototype demonstrates real graph-based routing using Dijkstra/A* with flood-aware safety penalties. The demo road network covers a simulated urban flood scenario.</p>
+    <button class="btn btn-primary" onclick="showPage('assessment')">Start Evacuation Assessment →</button>
+  </div>
+</div>
+
+<!-- ASSESSMENT -->
+<div class="page" id="page-assessment">
+  <div class="section-title">Evacuation Assessment</div>
+  <div class="section-sub">Enter your location, choose a shelter, and describe current flood conditions.</div>
+
+  <div class="grid-2" style="margin-bottom:20px">
+    <!-- LOCATION -->
+    <div class="card">
+      <div class="card-title">📍 Current Location</div>
+      <div class="form-group">
+        <label>Location Mode</label>
+        <select id="loc-mode" onchange="updateLocMode()">
+          <option value="preset">Select Demo Location</option>
+          <option value="latlon">Enter Coordinates</option>
+          <option value="geo">Use Browser Geolocation</option>
+        </select>
+      </div>
+      <div id="loc-preset">
+        <div class="form-group">
+          <label>Demo Start Points</label>
+          <select id="loc-node">
+            <option value="A">Node A — Riverside District (Demo)</option>
+            <option value="B">Node B — Central Market Area</option>
+            <option value="F">Node F — East Quarter</option>
+            <option value="I">Node I — North Heights</option>
+          </select>
+        </div>
+      </div>
+      <div id="loc-latlon" style="display:none">
+        <div class="form-group">
+          <label>Latitude</label>
+          <input type="number" id="lat-in" placeholder="e.g. 11.01" step="0.0001"/>
+        </div>
+        <div class="form-group">
+          <label>Longitude</label>
+          <input type="number" id="lon-in" placeholder="e.g. 77.01" step="0.0001"/>
+        </div>
+      </div>
+      <div id="loc-geo" style="display:none">
+        <div class="form-group">
+          <button class="btn btn-outline" onclick="getGeo()">📡 Get My Location</button>
+          <div id="geo-result" style="margin-top:8px;font-size:12px;color:var(--text2)"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- DESTINATION -->
+    <div class="card">
+      <div class="card-title">🏥 Destination / Emergency Shelter</div>
+      <div class="form-group">
+        <label>Select Emergency Shelter</label>
+        <select id="dest-shelter">
+          <option value="">— Choose a shelter —</option>
+        </select>
+      </div>
+      <div id="shelter-info-box" style="display:none">
+        <div class="road-item" style="flex-direction:column;align-items:flex-start;gap:4px">
+          <div class="road-name" id="si-name"></div>
+          <div class="road-info" id="si-loc"></div>
+          <div style="display:flex;gap:8px;margin-top:4px">
+            <span class="badge badge-safe" id="si-status"></span>
+            <span style="font-size:11px;color:var(--text3)" id="si-cap"></span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- FLOOD CONDITIONS -->
+  <div class="card" style="margin-bottom:20px">
+    <div class="card-title">🌊 Flood / Road Conditions <span style="font-size:10px;color:var(--text3)">(User-reported simulation inputs)</span></div>
+    <div class="grid-2">
+      <div>
+        <div class="form-group">
+          <label>Overall Flood Condition</label>
+          <select id="flood-level">
+            <option value="none">No Flooding — All roads passable</option>
+            <option value="low">Low Flooding — Minor water on some roads</option>
+            <option value="moderate" selected>Moderate Flooding — Several roads at risk</option>
+            <option value="severe">Severe Flooding — Major roads blocked</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Water Depth (cm) — optional</label>
+          <input type="number" id="water-depth" placeholder="e.g. 30" min="0" max="300"/>
+        </div>
+      </div>
+      <div>
+        <div class="form-group">
+          <label>Known Blocked Roads — optional</label>
+          <select id="blocked-roads" multiple style="height:90px">
+          </select>
+          <div style="font-size:11px;color:var(--text3);margin-top:4px">Hold Ctrl/Cmd to select multiple</div>
+        </div>
+        <div class="form-group">
+          <label>Additional Notes</label>
+          <input type="text" id="road-notes" placeholder="e.g. bridge collapsed on highway 5"/>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="form-error"></div>
+  <button class="btn btn-primary" id="analyze-btn" onclick="analyzeRoute()">
+    🔍 Analyze & Find Safest Route
+  </button>
+</div>
+
+<!-- RESULTS -->
+<div class="page" id="page-results">
+  <div id="results-section">
+    <!-- TOP SUMMARY -->
+    <div class="alert alert-ok" id="result-alert"></div>
+
+    <div class="grid-4" style="margin-bottom:20px" id="result-cards"></div>
+
+    <!-- ROUTES COMPARE -->
+    <div class="grid-2" style="margin-bottom:20px">
+      <div class="route-card active" id="rc-main" onclick="selectRoute('main')">
+        <div class="route-tag tag-rec">✅ RECOMMENDED ROUTE</div>
+        <div id="rc-main-stats"></div>
+      </div>
+      <div class="route-card" id="rc-alt" onclick="selectRoute('alt')">
+        <div class="route-tag tag-alt">🔀 ALTERNATIVE ROUTE</div>
+        <div id="rc-alt-stats"></div>
+      </div>
+    </div>
+
+    <!-- MAP -->
+    <div class="card" style="margin-bottom:20px">
+      <div class="card-title">🗺️ Interactive Route Map</div>
+      <div id="map"></div>
+      <div style="margin-top:12px" class="legend">
+        <div style="font-size:11px;font-weight:700;color:var(--text3);margin-bottom:8px">MAP LEGEND</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">
+          <div class="legend-item"><div class="legend-line" style="background:var(--safe)"></div> Safe Road</div>
+          <div class="legend-item"><div class="legend-line" style="background:var(--moderate)"></div> Moderate Risk</div>
+          <div class="legend-item"><div class="legend-line" style="background:var(--high)"></div> High Risk</div>
+          <div class="legend-item"><div class="legend-line" style="background:var(--blocked)"></div> Blocked Road</div>
+          <div class="legend-item"><div class="legend-line" style="background:var(--route-main);height:6px"></div> Recommended Route</div>
+          <div class="legend-item"><div class="legend-line" style="background:var(--route-alt);height:6px"></div> Alternative Route</div>
+          <div class="legend-item"><div class="legend-dot" style="background:#00ff88"></div> Your Location</div>
+          <div class="legend-item"><div class="legend-dot" style="background:var(--high)"></div> Emergency Shelter</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- STATS -->
+    <div class="card" style="margin-bottom:20px">
+      <div class="card-title">📊 Route Statistics</div>
+      <div class="grid-4" id="stats-cards" style="margin-bottom:16px"></div>
+      <div id="road-breakdown"></div>
+    </div>
+
+    <!-- WHY THIS ROUTE -->
+    <div class="card" style="margin-bottom:20px">
+      <div class="card-title">❓ Why This Route?</div>
+      <div id="why-explanation"></div>
+    </div>
+
+    <!-- INSTRUCTIONS -->
+    <div class="card" style="margin-bottom:20px">
+      <div class="card-title">📋 Step-by-Step Evacuation Instructions</div>
+      <div id="step-instructions"></div>
+    </div>
+
+    <!-- ROADS DETAILS -->
+    <div class="card">
+      <div class="card-title">🛣️ All Road Segments Evaluated</div>
+      <div id="all-roads-list"></div>
+    </div>
+  </div>
+
+  <div id="no-results" style="text-align:center;padding:60px 20px">
+    <div style="font-size:48px;margin-bottom:16px">🗺️</div>
+    <div style="font-size:18px;font-weight:700;color:var(--text2);margin-bottom:8px">No route calculated yet</div>
+    <p style="color:var(--text3);margin-bottom:20px">Complete the evacuation assessment to see route results.</p>
+    <button class="btn btn-primary" style="max-width:240px;margin:0 auto" onclick="showPage('assessment')">Go to Assessment →</button>
+  </div>
+</div>
+
+<!-- SIMULATION -->
+<div class="page" id="page-simulation">
+  <div class="section-title">Dynamic Rerouting Simulation</div>
+  <div class="section-sub">Watch the routing engine respond as a road is blocked by flooding in real-time.</div>
+
+  <div class="card" style="margin-bottom:20px">
+    <div class="card-title">SIMULATION SCENARIO</div>
+    <p style="color:var(--text2);font-size:13px;margin-bottom:16px">
+      Starting route: <strong style="color:var(--text)">A → B → C → Shelter Alpha</strong>. 
+      Road <strong style="color:var(--blocked)">B → C becomes BLOCKED</strong> due to flash flooding. 
+      Watch the system recalculate the safest alternative.
+    </p>
+    <div style="display:flex;gap:12px;flex-wrap:wrap">
+      <button class="btn btn-primary" style="max-width:200px" onclick="runSimulation()">▶ Run Simulation</button>
+      <button class="btn btn-outline btn-sm" onclick="resetSimulation()">↺ Reset</button>
+    </div>
+  </div>
+
+  <!-- SIM STAGES -->
+  <div class="grid-3" style="margin-bottom:20px">
+    <div class="sim-stage" id="sim-s1">
+      <div style="font-size:28px;margin-bottom:8px">🟢</div>
+      <h3>Initial State</h3>
+      <p style="font-size:12px;color:var(--text2)">All roads clear. Route A→B→C→Shelter calculated.</p>
+    </div>
+    <div class="sim-arrow">→</div>
+    <div class="sim-stage" id="sim-s2">
+      <div style="font-size:28px;margin-bottom:8px">🌊</div>
+      <h3>Flood Event</h3>
+      <p style="font-size:12px;color:var(--text2)">Road B→C becomes BLOCKED. Graph updated. Rerouting triggered.</p>
+    </div>
+  </div>
+  <div style="text-align:center;font-size:32px;color:var(--text3);margin-bottom:16px">↓</div>
+  <div class="sim-stage" id="sim-s3" style="max-width:400px;margin:0 auto 20px">
+    <div style="font-size:28px;margin-bottom:8px">🔀</div>
+    <h3>New Safe Route</h3>
+    <p style="font-size:12px;color:var(--text2)" id="sim-s3-text">Safest alternative is calculated after the flood event.</p>
+  </div>
+
+  <div id="sim-alert" style="margin-bottom:16px"></div>
+
+  <div class="card" style="margin-bottom:20px">
+    <div class="card-title">Simulation Map</div>
+    <div id="map-sim"></div>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-title">Before Flooding</div>
+      <div id="sim-before-stats"></div>
+    </div>
+    <div class="card">
+      <div class="card-title">After Rerouting</div>
+      <div id="sim-after-stats"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ABOUT -->
+<div class="page" id="page-about">
+  <div class="section-title">Methodology & Architecture</div>
+  <div class="section-sub">How the routing engine works under the hood.</div>
+
+  <div class="card" style="margin-bottom:20px">
+    <div class="card-title">ROUTING PIPELINE</div>
+    <div style="overflow-x:auto">
+      <div style="display:flex;align-items:center;gap:4px;min-width:600px;padding:16px 0;flex-wrap:wrap;gap:8px">
+        <div class="flow-node" style="background:rgba(30,144,255,.1);border-color:var(--accent)">📍 User Input</div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node">🌊 Flood Assessment</div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node">📊 Graph Update</div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node">🚫 Remove Blocked</div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node">⚖️ Safety Penalties</div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node" style="background:rgba(0,217,126,.1);border-color:var(--safe)">A* Route</div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-node" style="background:rgba(0,217,126,.1);border-color:var(--safe)">✅ Safe Route</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid-2" style="margin-bottom:20px">
+    <div class="card">
+      <div class="card-title">GRAPH MODEL</div>
+      <div style="font-size:13px;color:var(--text2);line-height:1.7">
+        <p>The road network is represented as a weighted directed graph:</p>
+        <ul style="list-style:disc;padding-left:18px;margin-top:8px">
+          <li><strong style="color:var(--text)">Nodes</strong> — Junctions/intersections</li>
+          <li><strong style="color:var(--text)">Edges</strong> — Road segments with distance, speed, and flood status</li>
+          <li><strong style="color:var(--text)">Route Cost</strong> = Distance + Safety Penalty</li>
+        </ul>
+        <div style="margin-top:12px;padding:10px;background:var(--bg3);border-radius:6px;font-family:monospace;font-size:12px">
+          cost(edge) = dist + penalty<br>
+          SAFE: +0 | MODERATE: +500<br>
+          HIGH_RISK: +2000 | BLOCKED: ∞
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-title">A* ALGORITHM</div>
+      <div style="font-size:13px;color:var(--text2);line-height:1.7">
+        <p>A* uses a heuristic to guide the search:</p>
+        <div style="margin-top:8px;padding:10px;background:var(--bg3);border-radius:6px;font-family:monospace;font-size:12px">
+          f(n) = g(n) + h(n)<br><br>
+          g(n) = actual cost so far<br>
+          h(n) = scaled haversine<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;to destination<br><br>
+          Priority queue orders by f(n)
+        </div>
+        <p style="margin-top:10px">Safety penalties are added to g(n), making the algorithm prefer safer roads even if they're longer.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:20px">
+    <div class="card-title">FLOOD RISK RULES</div>
+    <div class="grid-4">
+      <div style="background:var(--bg3);border-radius:8px;padding:12px">
+        <div class="badge badge-safe" style="margin-bottom:8px">SAFE</div>
+        <div style="font-size:12px;color:var(--text2)">No flooding. Normal travel. Penalty: 0</div>
+      </div>
+      <div style="background:var(--bg3);border-radius:8px;padding:12px">
+        <div class="badge badge-moderate" style="margin-bottom:8px">MODERATE</div>
+        <div style="font-size:12px;color:var(--text2)">Low/moderate water. Passable with care. Penalty: 500</div>
+      </div>
+      <div style="background:var(--bg3);border-radius:8px;padding:12px">
+        <div class="badge badge-high" style="margin-bottom:8px">HIGH RISK</div>
+        <div style="font-size:12px;color:var(--text2)">Severe flooding. Significant penalty applied. Penalty: 2000</div>
+      </div>
+      <div style="background:var(--bg3);border-radius:8px;padding:12px">
+        <div class="badge badge-blocked" style="margin-bottom:8px">BLOCKED</div>
+        <div style="font-size:12px;color:var(--text2)">Unusable. Removed from graph. Penalty: ∞</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">FUTURE INTEGRATIONS</div>
+    <div class="grid-2">
+      <div style="font-size:13px;color:var(--text2);line-height:1.8">
+        <p style="font-weight:600;color:var(--text);margin-bottom:8px">Designed for future real-time data:</p>
+        <ul style="list-style:disc;padding-left:18px">
+          <li>Live water-level sensor feeds</li>
+          <li>Real-time weather APIs</li>
+          <li>Emergency authority road closures</li>
+          <li>GPS live tracking</li>
+          <li>Traffic data integration</li>
+        </ul>
+      </div>
+      <div style="font-size:13px;color:var(--text2);line-height:1.8">
+        <p style="font-weight:600;color:var(--text);margin-bottom:8px">Architecture is modular:</p>
+        <ul style="list-style:disc;padding-left:18px">
+          <li>Graph engine is data-source agnostic</li>
+          <li>Road status update is pluggable</li>
+          <li>New data sources can be injected</li>
+          <li>Routing algorithm is separate from UI</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="js/data.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/analyze.js"></script>
+<script src="js/render.js"></script>
+<script src="js/maps.js"></script>
+<script src="js/simulation.js"></script>
+<script src="js/ui.js"></script>
+</body>
+</html>
